@@ -1,0 +1,54 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use BlackCat\CryptoKms\Auth\TokenValidator;
+use BlackCat\CryptoKms\Controller\WrapController;
+use BlackCat\CryptoKms\Http\HttpServer;
+use BlackCat\CryptoKms\Key\KeyStore;
+use Psr\Log\NullLogger;
+
+$options = getopt('', ['port::', 'token::']);
+$port = isset($options['port']) ? (int)$options['port'] : 8081;
+$token = $options['token'] ?? getenv('BLACKCAT_KMS_TOKEN') ?: null;
+
+$keys = new KeyStore();
+$auth = new TokenValidator($token ? [$token] : []);
+$logger = new NullLogger();
+$server = new HttpServer($keys, $auth, $logger);
+
+$socket = stream_socket_server('tcp://0.0.0.0:' . $port, $errno, $errstr);
+if (!$socket) {
+    fwrite(STDERR, "Failed to bind port {$port}: {$errstr}\n");
+    exit(1);
+}
+fwrite(STDOUT, "BlackCat KMS listening on :{$port}\n");
+while ($conn = @stream_socket_accept($socket)) {
+    $request = stream_get_contents($conn) ?: '';
+    $lines = explode("\r\n\r\n", $request, 2);
+    $headers = $lines[0] ?? '';
+    $bodyRaw = $lines[1] ?? '';
+    $headerLines = explode("\r\n", $headers);
+    $requestLine = array_shift($headerLines);
+    [$method, $path] = array_pad(explode(' ', $requestLine ?? ''), 2, '');
+    $parsedBody = json_decode($bodyRaw, true) ?: [];
+    $response = $server->handle([
+        'method' => $method,
+        'path' => $path,
+        'headers' => $headerLines,
+        'body' => $parsedBody,
+    ]);
+    $payload = json_encode($response['body'], JSON_UNESCAPED_SLASHES);
+    $status = $response['status'] ?? 200;
+    $statusText = $status === 200 ? 'OK' : ($status === 404 ? 'Not Found' : 'Error');
+    $out = [
+        "HTTP/1.1 {$status} {$statusText}",
+        'Content-Type: application/json',
+        'Content-Length: ' . strlen($payload),
+        'Connection: close',
+    ];
+    fwrite($conn, implode("\r\n", $out) . "\r\n\r\n" . $payload);
+    fclose($conn);
+}

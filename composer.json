@@ -1,0 +1,23 @@
+{
+    "name": "blackcat/crypto-kms",
+    "description": "Reference KMS daemons and connectors for BlackCat Crypto stack",
+    "type": "library",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.2",
+        "psr/log": "^3.0",
+        "ext-sodium": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "BlackCat\\CryptoKms\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "BlackCat\\CryptoKms\\Tests\\": "tests/"
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
