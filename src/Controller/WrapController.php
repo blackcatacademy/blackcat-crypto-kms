@@ -3,13 +3,13 @@ declare(strict_types=1);
 
 namespace BlackCat\CryptoKms\Controller;
 
-use BlackCat\CryptoKms\Key\KeyStore;
+use BlackCat\CryptoKms\Service\EnvelopeService;
 use BlackCat\CryptoKms\Auth\TokenValidator;
 
 final class WrapController
 {
     public function __construct(
-        private readonly KeyStore $keys,
+        private readonly EnvelopeService $envelope,
         private readonly TokenValidator $auth,
     ) {}
 
@@ -18,23 +18,26 @@ final class WrapController
         $this->auth->assert($request);
         $context = $request['body']['context'] ?? '';
         $payload = base64_decode((string)($request['body']['payload'] ?? ''), true) ?: '';
-        $key = $this->keys->forContext($context);
-        $wrap = hash_hmac('sha3-512', $payload, $key->material, true);
+        $sealed = $this->envelope->wrap($context, $payload);
         return ['status' => 200, 'body' => [
-            'ciphertext' => base64_encode($wrap),
-            'nonce' => base64_encode(random_bytes(24)),
-            'keyId' => $key->id,
+            'ciphertext' => base64_encode($sealed['ciphertext']),
+            'nonce' => base64_encode($sealed['nonce']),
+            'keyId' => $sealed['keyId'],
         ]];
     }
 
     public function unwrap(array $request): array
     {
         $this->auth->assert($request);
+        $context = $request['body']['context'] ?? '';
         $cipher = base64_decode((string)($request['body']['payload'] ?? ''), true) ?: '';
+        $nonce = base64_decode((string)($request['body']['nonce'] ?? ''), true) ?: '';
+        $keyId = $request['body']['keyId'] ?? null;
+        $plaintext = $this->envelope->unwrap($context, $cipher, $nonce, $keyId);
         return ['status' => 200, 'body' => [
-            'payload' => base64_encode($cipher),
+            'payload' => base64_encode($plaintext),
             'nonce' => $request['body']['nonce'] ?? '',
-            'keyId' => $request['body']['keyId'] ?? '',
+            'keyId' => $keyId ?? '',
         ]];
     }
 }
